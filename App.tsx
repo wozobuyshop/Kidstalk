@@ -1,4 +1,3 @@
-
 import React, { useState, useRef } from 'react';
 import { AppLanguage, AppState, TranslationResult, ReplyResult } from './types';
 import { UI_STRINGS } from './translations';
@@ -11,7 +10,6 @@ import {
   Sun, 
   Volume2, 
   Share2, 
-  Download, 
   Loader2, 
   FileUp,
   MessageCircle,
@@ -19,7 +17,8 @@ import {
   Send,
   X,
   Copy,
-  Check
+  Check,
+  AlertCircle
 } from 'lucide-react';
 
 const App: React.FC = () => {
@@ -69,7 +68,7 @@ const App: React.FC = () => {
       setState(prev => ({ ...prev, isRecording: true, error: null }));
     } catch (err) {
       console.error("Error accessing mic:", err);
-      setState(prev => ({ ...prev, error: "Could not access microphone." }));
+      setState(prev => ({ ...prev, error: "Could not access microphone. Please check permissions." }));
     }
   };
 
@@ -93,31 +92,50 @@ const App: React.FC = () => {
     });
   };
 
+  const checkApiKey = () => {
+    if (!process.env.API_KEY || process.env.API_KEY === "undefined" || process.env.API_KEY === "") {
+      throw new Error("API_KEY_MISSING");
+    }
+  };
+
   const handleProcessAudio = async (blob: Blob) => {
     setState(prev => ({ ...prev, isLoading: true, error: null, transcription: null, replyResult: null }));
     try {
+      checkApiKey();
       const base64 = await blobToBase64(blob);
       const result = await processAudio(base64, blob.type);
       setState(prev => ({ ...prev, transcription: result, isLoading: false }));
-    } catch (err) {
-      setState(prev => ({ ...prev, isLoading: false, error: "Oops! Something went wrong understanding the audio." }));
+    } catch (err: any) {
+      console.error("Process Audio Error:", err);
+      let errorMessage = "Oops! Something went wrong understanding the audio.";
+      if (err.message === "API_KEY_MISSING") {
+        errorMessage = "API Key is missing. Please set 'API_KEY' in your Netlify environment variables.";
+      }
+      setState(prev => ({ ...prev, isLoading: false, error: errorMessage }));
     }
   };
 
   const handleProcessReply = async (blob: Blob, target: AppLanguage) => {
     setState(prev => ({ ...prev, isLoading: true, error: null, replyResult: null }));
     try {
+      checkApiKey();
       const base64 = await blobToBase64(blob);
       const result = await processReply(base64, blob.type, target === AppLanguage.ENGLISH ? 'English' : 'French');
       setState(prev => ({ ...prev, replyResult: result, isLoading: false }));
       playTTS(result.translatedReply, target);
-    } catch (err) {
-      setState(prev => ({ ...prev, isLoading: false, error: "Failed to process your reply." }));
+    } catch (err: any) {
+      console.error("Process Reply Error:", err);
+      let errorMessage = "Failed to process your reply.";
+      if (err.message === "API_KEY_MISSING") {
+        errorMessage = "API Key is missing. Please set 'API_KEY' in your Netlify environment variables.";
+      }
+      setState(prev => ({ ...prev, isLoading: false, error: errorMessage }));
     }
   };
 
   const playTTS = async (text: string, lang: string) => {
     try {
+      checkApiKey();
       const base64Audio = await generateSpeech(text, lang);
       const audioData = Uint8Array.from(atob(base64Audio), c => c.charCodeAt(0));
       
@@ -140,7 +158,7 @@ const App: React.FC = () => {
       source.start();
     } catch (err) {
       console.error("TTS Error:", err);
-      setState(prev => ({ ...prev, error: `Speech error: ${err instanceof Error ? err.message : 'Unknown'}` }));
+      setState(prev => ({ ...prev, error: `Speech error: Please check your API key.` }));
     }
   };
 
@@ -295,11 +313,16 @@ const App: React.FC = () => {
             )}
 
             {state.error && (
-              <div className="bg-red-100 dark:bg-red-950 p-6 rounded-3xl border-2 border-red-200 dark:border-red-900 text-center">
-                <p className="text-red-600 dark:text-red-400 font-bold mb-4">{state.error}</p>
+              <div className="bg-red-100 dark:bg-red-950 p-8 rounded-3xl border-2 border-red-200 dark:border-red-900 text-center flex flex-col items-center gap-4 shadow-lg animate-in fade-in zoom-in-95 duration-300">
+                <div className="bg-red-500 text-white p-3 rounded-full">
+                  <AlertCircle size={32} />
+                </div>
+                <p className="text-red-700 dark:text-red-300 font-bold text-lg leading-snug">
+                  {state.error}
+                </p>
                 <button 
                   onClick={() => setState(prev => ({ ...prev, error: null }))}
-                  className="bg-red-500 text-white px-6 py-2 rounded-xl font-bold"
+                  className="bg-red-500 hover:bg-red-600 text-white px-8 py-3 rounded-2xl font-black shadow-md transition-all active:scale-95"
                 >
                   {strings.retry}
                 </button>
@@ -422,7 +445,6 @@ const TranslationCard: React.FC<TranslationCardProps> = ({
   return (
     <div className={`bg-white dark:bg-indigo-900/50 p-5 md:p-6 rounded-[2.5rem] shadow-lg border-l-8 ${colorClass} group hover:shadow-xl transition-all border border-indigo-50 dark:border-transparent`}>
       <div className="flex justify-between items-start mb-3">
-        {/* ENHANCED LANGUAGE TITLE LABEL BACKGROUND AND COLOR */}
         <span className={`text-[11px] font-black uppercase tracking-wider px-3 py-1 rounded-full shadow-sm ${
           darkMode ? 'bg-indigo-800 text-indigo-100' : 'bg-indigo-100 text-indigo-900'
         }`}>
@@ -430,7 +452,6 @@ const TranslationCard: React.FC<TranslationCardProps> = ({
         </span>
         
         <div className="flex gap-2">
-          {/* COPY BUTTON - DARKENED FOR LIGHT MODE VISIBILITY */}
           <button 
             onClick={handleCopy} 
             className={`p-2 rounded-xl transition-all active:scale-90 shadow-sm ${
@@ -441,7 +462,6 @@ const TranslationCard: React.FC<TranslationCardProps> = ({
             {copied ? <Check size={18} className="text-green-600" /> : <Copy size={18} />}
           </button>
           
-          {/* SHARE BUTTON - BRIGHT PINK WITH BETTER CONTRAST */}
           <button 
             onClick={onShare} 
             className={`p-2 rounded-xl transition-all active:scale-90 shadow-sm ${
